@@ -1,0 +1,2434 @@
+{
+  "datasets": [
+    {
+      "name": "dd14023c",
+      "displayName": "kpis_ejecutivos",
+      "queryLines": [
+        "SELECT\r\n",
+        "    COUNT(DISTINCT f.sk_producto) AS total_skus_activos,\r\n",
+        "    COUNT(DISTINCT f.sk_retailer) AS total_retailers,\r\n",
+        "    COUNT(DISTINCT f.sk_categoria) AS total_categorias,\r\n",
+        "    ROUND(AVG(f.precio_venta), 0) AS precio_promedio_mercado,\n",
+        "    ROUND(SUM(f.precio_venta), 0) AS monto_total_venta,\r\n",
+        "    (SELECT COUNT(*) FROM bootcamp.silver.retail_products_quarantine) AS registros_cuarentena\r\n",
+        "FROM bootcamp.gold.fact_precios_retail f\n",
+        "WHERE f.fecha_proceso = (\n",
+        "  SELECT MAX(fecha_proceso)\n",
+        "  FROM bootcamp.gold.fact_precios_retail\n",
+        ");"
+      ]
+    },
+    {
+      "name": "3f4c3dce",
+      "displayName": "competitividad_retailer_categoria",
+      "queryLines": [
+        "SELECT\r\n",
+        "    dr.retailer,\r\n",
+        "    dc.categoria,\r\n",
+        "    COUNT(DISTINCT f.sk_producto) AS cantidad_skus,\r\n",
+        "    ROUND(AVG(f.precio_venta), 0) AS precio_promedio,\r\n",
+        "    MIN(f.precio_venta) AS precio_minimo,\r\n",
+        "    ROUND(PERCENTILE_APPROX(f.precio_venta, 0.5), 0) AS precio_mediana,\r\n",
+        "    MAX(f.precio_venta) AS precio_maximo\r\n",
+        "FROM bootcamp.gold.fact_precios_retail f\r\n",
+        "JOIN bootcamp.gold.dim_retailer dr ON f.sk_retailer = dr.sk_retailer\r\n",
+        "JOIN bootcamp.gold.dim_categoria dc ON f.sk_categoria = dc.sk_categoria\r\n",
+        "GROUP BY dr.retailer, dc.categoria\r\n",
+        "ORDER BY dc.categoria, precio_promedio ASC;"
+      ]
+    },
+    {
+      "name": "8c09e6b5",
+      "displayName": "indice_competitividad",
+      "queryLines": [
+        "WITH promedio_categoria AS (\r\n",
+        "    SELECT\r\n",
+        "        sk_categoria,\r\n",
+        "        AVG(precio_venta) AS avg_cat\r\n",
+        "    FROM bootcamp.gold.fact_precios_retail\r\n",
+        "    GROUP BY sk_categoria\r\n",
+        ")\r\n",
+        "SELECT\r\n",
+        "    dr.retailer,\r\n",
+        "    dc.categoria,\r\n",
+        "    ROUND((AVG(f.precio_venta) / MAX(pc.avg_cat)) * 100, 1) AS indice_precio_vs_mercado\r\n",
+        "FROM bootcamp.gold.fact_precios_retail f\r\n",
+        "JOIN promedio_categoria pc ON f.sk_categoria = pc.sk_categoria\r\n",
+        "JOIN bootcamp.gold.dim_retailer dr ON f.sk_retailer = dr.sk_retailer\r\n",
+        "JOIN bootcamp.gold.dim_categoria dc ON f.sk_categoria = dc.sk_categoria\r\n",
+        "GROUP BY dr.retailer, dc.categoria\r\n",
+        "ORDER BY indice_precio_vs_mercado ASC;"
+      ]
+    },
+    {
+      "name": "b9136b4a",
+      "displayName": "top_marcas_dispersion",
+      "queryLines": [
+        "SELECT\r\n",
+        "    dp.marca,\r\n",
+        "    dc.categoria,\r\n",
+        "    COUNT(DISTINCT dr.retailer) AS retailers_presentes,\r\n",
+        "    COUNT(DISTINCT f.sk_producto) AS total_skus,\r\n",
+        "    ROUND(MIN(f.precio_venta), 0) AS precio_min,\r\n",
+        "    ROUND(MAX(f.precio_venta), 0) AS precio_max,\r\n",
+        "    ROUND(AVG(f.precio_venta), 0) AS precio_promedio\r\n",
+        "FROM bootcamp.gold.fact_precios_retail f\r\n",
+        "JOIN bootcamp.gold.dim_producto dp ON f.sk_producto = dp.sk_producto AND dp.es_vigente = true\r\n",
+        "JOIN bootcamp.gold.dim_retailer dr ON f.sk_retailer = dr.sk_retailer\r\n",
+        "JOIN bootcamp.gold.dim_categoria dc ON f.sk_categoria = dc.sk_categoria\r\n",
+        "WHERE dp.marca NOT IN ('SIN MARCA', 'N/A', 'GENERICO')\r\n",
+        "GROUP BY dp.marca, dc.categoria\r\n",
+        "HAVING COUNT(DISTINCT dr.retailer) >= 3\r\n",
+        "ORDER BY total_skus DESC\r\n",
+        "LIMIT 25;"
+      ]
+    },
+    {
+      "name": "d579cdc4",
+      "displayName": "auditoria_calidad_datos",
+      "queryLines": [
+        "SELECT\r\n",
+        "    retailer_clean AS retailer,\r\n",
+        "    motivo_rechazo,\r\n",
+        "    COUNT(*) AS registros_rechazados\r\n",
+        "FROM bootcamp.silver.retail_products_quarantine\r\n",
+        "GROUP BY retailer_clean, motivo_rechazo\r\n",
+        "ORDER BY registros_rechazados DESC;"
+      ]
+    },
+    {
+      "name": "b2c_top_remarcados",
+      "displayName": "b2c_top_remarcados",
+      "queryLines": [
+        "SELECT\n",
+        "  retailer,\n",
+        "  categoria,\n",
+        "  marca,\n",
+        "  titulo,\n",
+        "  precio_ars,\n",
+        "  precio_usd_mep,\n",
+        "  var_precio_ars_pct,\n",
+        "  senal_oportunidad_compra,\n",
+        "  link\n",
+        "FROM\n",
+        "  bootcamp.gold.vw_consumidor_oportunidades\n",
+        "WHERE\n",
+        "  fecha_proceso\n",
+        "    = (\n",
+        "      SELECT\n",
+        "        MAX(fecha_proceso)\n",
+        "      FROM\n",
+        "        bootcamp.gold.vw_consumidor_oportunidades\n",
+        "    )\n",
+        "ORDER BY\n",
+        "  var_precio_ars_pct DESC"
+      ]
+    },
+    {
+      "name": "b2c_catalogo_comparador",
+      "displayName": "b2c_catalogo_comparador",
+      "queryLines": [
+        "SELECT\n",
+        "  retailer,\n",
+        "  categoria,\n",
+        "  marca,\n",
+        "  titulo,\n",
+        "  precio_ars,\n",
+        "  precio_usd_mep,\n",
+        "  exceso_var_precio_vs_mep_pp,\n",
+        "  var_precio_ars_pct,\n",
+        "  senal_oportunidad_compra,\n",
+        "  link\n",
+        "FROM\n",
+        "  bootcamp.gold.vw_consumidor_oportunidades\n",
+        "WHERE\n",
+        "  fecha_proceso\n",
+        "    = (\n",
+        "      SELECT\n",
+        "        MAX(fecha_proceso)\n",
+        "      FROM\n",
+        "        bootcamp.gold.vw_consumidor_oportunidades\n",
+        "    )"
+      ]
+    },
+    {
+      "name": "b2c_top_oportunidades",
+      "displayName": "b2c_top_oportunidades",
+      "queryLines": [
+        "SELECT\n",
+        "  retailer,\n",
+        "  categoria,\n",
+        "  marca,\n",
+        "  titulo,\n",
+        "  precio_ars,\n",
+        "  precio_usd_mep,\n",
+        "  var_precio_ars_pct,\n",
+        "  senal_oportunidad_compra,\n",
+        "  link\n",
+        "FROM\n",
+        "  bootcamp.gold.vw_consumidor_oportunidades\n",
+        "WHERE\n",
+        "  fecha_proceso\n",
+        "    = (\n",
+        "      SELECT\n",
+        "        MAX(fecha_proceso)\n",
+        "      FROM\n",
+        "        bootcamp.gold.vw_consumidor_oportunidades\n",
+        "    )\n",
+        "  ORDER BY var_precio_ars_pct ASC NULLS LAST"
+      ]
+    },
+    {
+      "name": "b2c_historico_precio",
+      "displayName": "b2c_historico_precio",
+      "queryLines": [
+        "SELECT b.fecha_proceso, b.retailer, b.categoria, b.marca, b.titulo, b.precio_ars, b.precio_usd_mep, b.var_precio_ars_pct, b.exceso_var_precio_vs_mep_pp, b.senal_oportunidad_compra, b.link, (b.fecha_proceso = MAX(b.fecha_proceso) OVER ()) AS es_ultima_rueda, r.ruedas_historial\n",
+        "FROM bootcamp.gold.vw_consumidor_oportunidades b JOIN (SELECT titulo, COUNT(DISTINCT fecha_proceso) AS ruedas_historial FROM bootcamp.gold.vw_consumidor_oportunidades GROUP BY titulo) r ON b.titulo = r.titulo WHERE fecha_proceso\n",
+        "    >= (\n",
+        "      SELECT\n",
+        "        DATE_SUB(MAX(fecha_proceso), 14)\n",
+        "      FROM\n",
+        "        bootcamp.gold.vw_consumidor_oportunidades\n",
+        "    )"
+      ]
+    },
+    {
+      "name": "comparador_multiretailer",
+      "displayName": "comparador_multiretailer",
+      "queryLines": [
+        "SELECT\n",
+        "  categoria,\n",
+        "  marca,\n",
+        "  modelo_canonico,\n",
+        "  titulo_ejemplo,\n",
+        "  retailer,\n",
+        "  precio_retailer_ars,\n",
+        "  precio_retailer_usd_mep,\n",
+        "  sobreprecio_vs_min_pct,\n",
+        "  es_opcion_mas_barata,\n",
+        "  link_retailer,\n",
+        "  brecha_ahorro_pct,\n",
+        "  ahorro_max_ars,\n",
+        "  retailer_mas_barato,\n",
+        "  CONCAT(COALESCE(modelo_canonico, ''), ' | ', COALESCE(titulo_ejemplo, '')) AS texto_busqueda\n",
+        "FROM\n",
+        "  bootcamp.gold.vw_comparador_multiretailer\n",
+        "WHERE\n",
+        "  fecha_proceso\n",
+        "    = (\n",
+        "      SELECT\n",
+        "        MAX(fecha_proceso)\n",
+        "      FROM\n",
+        "        bootcamp.gold.vw_comparador_multiretailer\n",
+        "    )\n",
+        "ORDER BY\n",
+        "  brecha_ahorro_pct DESC,\n",
+        "  precio_retailer_ars ASC"
+      ]
+    },
+    {
+      "name": "comparador_campeon",
+      "displayName": "comparador_campeon",
+      "queryLines": [
+        "SELECT\n",
+        "  retailer_mas_barato AS retailer_campeon,\n",
+        "  COUNT(DISTINCT modelo_canonico) AS modelos_ganados\n",
+        "FROM\n",
+        "  bootcamp.gold.vw_comparador_multiretailer\n",
+        "WHERE\n",
+        "  fecha_proceso\n",
+        "    = (\n",
+        "      SELECT\n",
+        "        MAX(fecha_proceso)\n",
+        "      FROM\n",
+        "        bootcamp.gold.vw_comparador_multiretailer\n",
+        "    )\n",
+        "  AND retailer_mas_barato IS NOT NULL\n",
+        "GROUP BY\n",
+        "  retailer_mas_barato\n",
+        "ORDER BY\n",
+        "  modelos_ganados DESC"
+      ]
+    },
+    {
+      "name": "comparador_kpis_modelos",
+      "displayName": "comparador_kpis_modelos",
+      "queryLines": [
+        "SELECT\n",
+        "  modelo_canonico,\n",
+        "  MAX(categoria) AS categoria,\n",
+        "  MAX(marca) AS marca,\n",
+        "  MAX(brecha_ahorro_pct) AS brecha_ahorro_pct,\n",
+        "  MAX(ahorro_max_ars) AS ahorro_max_ars\n",
+        "FROM\n",
+        "  bootcamp.gold.vw_comparador_multiretailer\n",
+        "WHERE\n",
+        "  fecha_proceso\n",
+        "    = (\n",
+        "      SELECT\n",
+        "        MAX(fecha_proceso)\n",
+        "      FROM\n",
+        "        bootcamp.gold.vw_comparador_multiretailer\n",
+        "    )\n",
+        "GROUP BY\n",
+        "  modelo_canonico"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "d0cec386",
+      "displayName": "Resumen Ejecutivo (B2B)",
+      "layout": [
+        {
+          "widget": {
+            "name": "kpi_total_skus",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "dd14023c",
+                  "fields": [
+                    {
+                      "name": "sum(total_skus_activos)",
+                      "expression": "SUM(`total_skus_activos`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": false,
+                "title": {
+                  "value": "SKUs Activos",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(total_skus_activos)",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    },
+                    "significantFigures": {
+                      "type": "exact",
+                      "figures": 3
+                    }
+                  },
+                  "style": {
+                    "fontSize": 24
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_total_retailers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "dd14023c",
+                  "fields": [
+                    {
+                      "name": "sum(total_retailers)",
+                      "expression": "SUM(`total_retailers`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": false,
+                "title": {
+                  "value": "Retailers",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(total_retailers)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_precio_promedio",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "dd14023c",
+                  "fields": [
+                    {
+                      "name": "sum(precio_promedio_mercado)",
+                      "expression": "SUM(`precio_promedio_mercado`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Precio Promedio Mercado",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(precio_promedio_mercado)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "ARS",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    },
+                    "significantFigures": {
+                      "type": "all"
+                    },
+                    "hideGroupSeparator": false
+                  },
+                  "style": {
+                    "fontSize": 28
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_cuarentena",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "dd14023c",
+                  "fields": [
+                    {
+                      "name": "sum(registros_cuarentena)",
+                      "expression": "SUM(`registros_cuarentena`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Registros Cuarentena",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(registros_cuarentena)",
+                  "rowNumber": 0,
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    },
+                    "significantFigures": {
+                      "type": "exact",
+                      "figures": 3
+                    }
+                  },
+                  "style": {
+                    "fontSize": 24
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_precio_categoria_retailer",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "3f4c3dce",
+                  "fields": [
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "avg(precio_promedio)",
+                      "expression": "AVG(`precio_promedio`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": false,
+                "title": {
+                  "value": "Precio Promedio por Categoría y Retailer",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "mark": {
+                "layout": "group"
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "categoria",
+                  "displayName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "avg(precio_promedio)",
+                  "displayName": "precio_promedio",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "retailer",
+                  "displayName": "retailer",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "CARREFOUR",
+                        "color": "#0055A4"
+                      },
+                      {
+                        "value": "CETROGAR",
+                        "color": "#F97316"
+                      },
+                      {
+                        "value": "FRAVEGA",
+                        "color": "#7B2CBF"
+                      },
+                      {
+                        "value": "MASONLINE",
+                        "color": "#10B981"
+                      },
+                      {
+                        "value": "NALDO",
+                        "color": "#E11D2A"
+                      },
+                      {
+                        "value": "ONCITY",
+                        "color": "#5C80F5"
+                      }
+                    ]
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_surtido_retailer",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "3f4c3dce",
+                  "fields": [
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "sum(cantidad_skus)",
+                      "expression": "SUM(`cantidad_skus`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Brecha de Surtido por Retailer"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "retailer",
+                  "displayName": "retailer",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(cantidad_skus)",
+                  "displayName": "cantidad_skus",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "categoria",
+                  "displayName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_indice_competitividad",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "8c09e6b5",
+                  "fields": [
+                    {
+                      "name": "avg(indice_precio_vs_mercado)",
+                      "expression": "AVG(`indice_precio_vs_mercado`)"
+                    },
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Índice de Precio vs Mercado",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "heatmap",
+              "encodings": {
+                "x": {
+                  "fieldName": "categoria",
+                  "displayName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "retailer",
+                  "displayName": "retailer",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "color": {
+                  "fieldName": "avg(indice_precio_vs_mercado)",
+                  "displayName": "indice_precio_vs_mercado",
+                  "scale": {
+                    "type": "quantitative",
+                    "colorRamp": {
+                      "mode": "single-hue",
+                      "baseColor": {
+                        "themeColorType": "visualizationColors",
+                        "position": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_auditoria_horizontal",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d579cdc4",
+                  "fields": [
+                    {
+                      "name": "motivo_rechazo",
+                      "expression": "`motivo_rechazo`"
+                    },
+                    {
+                      "name": "sum(registros_rechazados)",
+                      "expression": "SUM(`registros_rechazados`)"
+                    },
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Auditoría de Calidad de Datos"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(registros_rechazados)",
+                  "displayName": "registros_rechazados",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "retailer",
+                  "displayName": "retailer",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "color": {
+                  "fieldName": "motivo_rechazo",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 9,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_total_categorias",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "dd14023c",
+                  "fields": [
+                    {
+                      "name": "sum(total_categorias)",
+                      "expression": "SUM(`total_categorias`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Categorías de Productos"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(total_categorias)",
+                  "format": {
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "max"
+                    },
+                    "significantFigures": {
+                      "figures": 3,
+                      "type": "exact"
+                    },
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_monto_total_venta",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "dd14023c",
+                  "fields": [
+                    {
+                      "name": "sum(monto_total_venta)",
+                      "expression": "SUM(`monto_total_venta`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Monto Total de Venta (última rueda)",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(monto_total_venta)",
+                  "format": {
+                    "abbreviation": "none",
+                    "currencyCode": "ARS",
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "exact"
+                    },
+                    "hideGroupSeparator": false,
+                    "significantFigures": {
+                      "type": "all"
+                    },
+                    "type": "number-currency"
+                  },
+                  "style": {
+                    "fontSize": 24
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "global_filters",
+      "displayName": "Global Filters",
+      "layout": [
+        {
+          "widget": {
+            "name": "filtro_categoria",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e6f33e421095b5f5ace2e988b2fa_categoria",
+                "query": {
+                  "datasetName": "3f4c3dce",
+                  "fields": [
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "categoria_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_categoria",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "categoria_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_categoria",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "categoria_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89342531847a10bc0d37c5e954d_categoria",
+                "query": {
+                  "datasetName": "comparador_kpis_modelos",
+                  "fields": [
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "categoria_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Categoría"
+                }
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "categoria",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e6f33e421095b5f5ace2e988b2fa_categoria"
+                  },
+                  {
+                    "fieldName": "categoria",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_categoria"
+                  },
+                  {
+                    "fieldName": "categoria",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_categoria"
+                  },
+                  {
+                    "fieldName": "categoria",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89342531847a10bc0d37c5e954d_categoria"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_retailer",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e6f33e421095b5f5ace2e988b2fa_retailer",
+                "query": {
+                  "datasetName": "3f4c3dce",
+                  "fields": [
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "retailer_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_retailer",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "retailer_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_retailer",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "retailer_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Retailer"
+                }
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "retailer",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e6f33e421095b5f5ace2e988b2fa_retailer"
+                  },
+                  {
+                    "fieldName": "retailer",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_retailer"
+                  },
+                  {
+                    "fieldName": "retailer",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_retailer"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_marca",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_marca",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "marca",
+                      "expression": "`marca`"
+                    },
+                    {
+                      "name": "marca_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_marca",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "marca",
+                      "expression": "`marca`"
+                    },
+                    {
+                      "name": "marca_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89342531847a10bc0d37c5e954d_marca",
+                "query": {
+                  "datasetName": "comparador_kpis_modelos",
+                  "fields": [
+                    {
+                      "name": "marca",
+                      "expression": "`marca`"
+                    },
+                    {
+                      "name": "marca_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Marca"
+                }
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "marca",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_marca"
+                  },
+                  {
+                    "fieldName": "marca",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_marca"
+                  },
+                  {
+                    "fieldName": "marca",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89342531847a10bc0d37c5e954d_marca"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_busqueda_producto",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_titulo",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "titulo",
+                      "expression": "`titulo`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "isCaseSensitive": false,
+              "matchMode": "contains",
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Buscar Producto"
+              },
+              "widgetType": "filter-text-entry",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "titulo",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_titulo"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_presupuesto",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_precio_ars",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "min(precio_ars)",
+                      "expression": "MIN(`precio_ars`)"
+                    },
+                    {
+                      "name": "max(precio_ars)",
+                      "expression": "MAX(`precio_ars`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Presupuesto (ARS)"
+              },
+              "widgetType": "range-slider",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "precio_ars",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e87db83c126b881affa64100d6f7_precio_ars"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_busqueda_modelo",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_texto_busqueda",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "texto_busqueda",
+                      "expression": "`texto_busqueda`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "isCaseSensitive": false,
+              "matchMode": "contains",
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Buscar Modelo o Título"
+              },
+              "widgetType": "filter-text-entry",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "texto_busqueda",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1e89340fe1012a41007ca680b7092_texto_busqueda"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 1,
+            "height": 2
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "14e6a352",
+      "displayName": "Asistente de Compra (B2C)",
+      "layout": [
+        {
+          "widget": {
+            "name": "tabla_buscador",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "titulo",
+                      "expression": "`titulo`"
+                    },
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "marca",
+                      "expression": "`marca`"
+                    },
+                    {
+                      "name": "precio_ars",
+                      "expression": "`precio_ars`"
+                    },
+                    {
+                      "name": "precio_usd_mep",
+                      "expression": "`precio_usd_mep`"
+                    },
+                    {
+                      "name": "var_precio_ars_pct",
+                      "expression": "`var_precio_ars_pct`"
+                    },
+                    {
+                      "name": "exceso_var_precio_vs_mep_pp",
+                      "expression": "`exceso_var_precio_vs_mep_pp`"
+                    },
+                    {
+                      "name": "ruedas_historial",
+                      "expression": "`ruedas_historial`"
+                    },
+                    {
+                      "name": "senal_oportunidad_compra",
+                      "expression": "`senal_oportunidad_compra`"
+                    },
+                    {
+                      "name": "link",
+                      "expression": "`link`"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`es_ultima_rueda` = true"
+                    }
+                  ],
+                  "disaggregated": true,
+                  "orders": [
+                    {
+                      "direction": "ASC",
+                      "expression": "`exceso_var_precio_vs_mep_pp`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Buscador de Productos — Comparador de Precios",
+                  "fields": []
+                }
+              },
+              "rowsPerPage": 15,
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "titulo",
+                    "columnWidth": 248
+                  },
+                  {
+                    "fieldName": "retailer"
+                  },
+                  {
+                    "fieldName": "categoria",
+                    "columnWidth": 153
+                  },
+                  {
+                    "fieldName": "marca"
+                  },
+                  {
+                    "fieldName": "precio_ars",
+                    "contentAlignment": "right",
+                    "format": {
+                      "abbreviation": "none",
+                      "currencyCode": "ARS",
+                      "decimalPlaces": {
+                        "places": 0,
+                        "type": "exact"
+                      },
+                      "hideGroupSeparator": false,
+                      "significantFigures": {
+                        "type": "all"
+                      },
+                      "type": "number-currency"
+                    },
+                    "displayName": "Precio (ARS)"
+                  },
+                  {
+                    "fieldName": "precio_usd_mep",
+                    "contentAlignment": "right",
+                    "format": {
+                      "abbreviation": "none",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "places": 0,
+                        "type": "exact"
+                      },
+                      "hideGroupSeparator": false,
+                      "significantFigures": {
+                        "type": "all"
+                      },
+                      "type": "number-currency"
+                    },
+                    "displayName": "Precio (USD MEP)"
+                  },
+                  {
+                    "fieldName": "var_precio_ars_pct",
+                    "contentAlignment": "right",
+                    "format": {
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "places": 1,
+                        "type": "max"
+                      },
+                      "type": "number-plain"
+                    },
+                    "displayName": "Var. % ARS",
+                    "formatTemplate": "{{ @formatted }}%"
+                  },
+                  {
+                    "fieldName": "exceso_var_precio_vs_mep_pp",
+                    "contentAlignment": "right",
+                    "format": {
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "places": 1,
+                        "type": "max"
+                      },
+                      "type": "number-plain"
+                    },
+                    "displayName": "Var. vs. MEP (pp)",
+                    "formatTemplate": "{{ @formatted }}pp"
+                  },
+                  {
+                    "fieldName": "ruedas_historial",
+                    "contentAlignment": "center",
+                    "format": {
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "places": 0,
+                        "type": "exact"
+                      },
+                      "type": "number-plain"
+                    },
+                    "displayName": "Ruedas"
+                  },
+                  {
+                    "fieldName": "senal_oportunidad_compra",
+                    "displayName": "Señal"
+                  },
+                  {
+                    "fieldName": "link",
+                    "displayName": "Ir a la Tienda",
+                    "actions": {
+                      "click": {
+                        "openInNewTab": true,
+                        "type": "link",
+                        "urlTemplate": "{{ link }}"
+                      }
+                    }
+                  }
+                ],
+                "rowOrder": [
+                  {
+                    "by": "column",
+                    "field": {
+                      "index": 7
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "ranking_top_subas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "avg(var_precio_ars_pct)",
+                      "expression": "AVG(`var_precio_ars_pct`)"
+                    },
+                    {
+                      "name": "titulo",
+                      "expression": "`titulo`"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`es_ultima_rueda` = true"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Top 15 Subas de Precio (var. % ARS)",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "avg(var_precio_ars_pct)",
+                  "displayName": "Var. % ARS",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "titulo",
+                  "displayName": "Producto",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "number": 15,
+                      "type": "number-of-categories"
+                    },
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "ranking_top_oportunidades",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "avg(var_precio_ars_pct)",
+                      "expression": "AVG(`var_precio_ars_pct`)"
+                    },
+                    {
+                      "name": "titulo",
+                      "expression": "`titulo`"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`es_ultima_rueda` = true"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Top 15 Oportunidades de Compra (var. % ARS)",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "avg(var_precio_ars_pct)",
+                  "displayName": "Var. % ARS",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "titulo",
+                  "displayName": "Producto",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "number": 15,
+                      "type": "number-of-categories"
+                    },
+                    "sort": {
+                      "by": "x"
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "linea_evolucion_precio",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "b2c_historico_precio",
+                  "fields": [
+                    {
+                      "name": "fecha_proceso",
+                      "expression": "`fecha_proceso`"
+                    },
+                    {
+                      "name": "$moneda_linea",
+                      "variable": "moneda_linea"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Evolución de Precio (últimos 15 días)",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "fecha_proceso",
+                  "displayName": "Fecha",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "$moneda_linea",
+                  "displayName": "Precio promedio",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 6,
+            "width": 10,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "selector_moneda_linea",
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Moneda de la Línea"
+              },
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "variableName": "moneda_linea"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 2,
+            "height": 2
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "comparador_multiretailer",
+      "displayName": "Comparador Multi-Retailer (B2B / B2C)",
+      "layout": [
+        {
+          "widget": {
+            "name": "kpi_modelos_comparables",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "comparador_kpis_modelos",
+                  "fields": [
+                    {
+                      "name": "countdistinct(modelo_canonico)",
+                      "expression": "COUNT(DISTINCT `modelo_canonico`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Modelos Comparables"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(modelo_canonico)",
+                  "format": {
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "max"
+                    },
+                    "significantFigures": {
+                      "figures": 3,
+                      "type": "exact"
+                    },
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_ahorro_promedio",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "comparador_kpis_modelos",
+                  "fields": [
+                    {
+                      "name": "avg(brecha_ahorro_pct)",
+                      "expression": "AVG(`brecha_ahorro_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Ahorro Promedio Disponible (%)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(brecha_ahorro_pct)",
+                  "format": {
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "max"
+                    },
+                    "significantFigures": {
+                      "type": "all"
+                    },
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_mayor_ahorro",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "comparador_kpis_modelos",
+                  "fields": [
+                    {
+                      "name": "max(ahorro_max_ars)",
+                      "expression": "MAX(`ahorro_max_ars`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Mayor Ahorro Detectado (ARS)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(ahorro_max_ars)",
+                  "format": {
+                    "abbreviation": "none",
+                    "currencyCode": "ARS",
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "exact"
+                    },
+                    "hideGroupSeparator": false,
+                    "significantFigures": {
+                      "type": "all"
+                    },
+                    "type": "number-currency"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_retailer_campeon",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "comparador_campeon",
+                  "fields": [
+                    {
+                      "name": "retailer_campeon",
+                      "expression": "`retailer_campeon`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Retailer Más Competitivo"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "retailer_campeon",
+                  "rowNumber": 0,
+                  "style": {
+                    "fontSize": 22
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 0,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_top_brechas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "max(brecha_ahorro_pct)",
+                      "expression": "MAX(`brecha_ahorro_pct`)"
+                    },
+                    {
+                      "name": "modelo_canonico",
+                      "expression": "`modelo_canonico`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Top 15 Mayores Brechas de Ahorro (%)"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "max(brecha_ahorro_pct)",
+                  "displayName": "Brecha de ahorro (%)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "modelo_canonico",
+                  "displayName": "Modelo",
+                  "scale": {
+                    "categorySize": {
+                      "number": 15,
+                      "type": "number-of-categories"
+                    },
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_precio_retailer",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "avg(precio_retailer_ars)",
+                      "expression": "AVG(`precio_retailer_ars`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Comparativa de Precios por Retailer (ARS)",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "retailer",
+                  "displayName": "Retailer",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "avg(precio_retailer_ars)",
+                  "displayName": "Precio promedio (ARS)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "retailer",
+                  "displayName": "Retailer",
+                  "scale": {
+                    "mappings": [
+                      {
+                        "color": "#0055A4",
+                        "value": "CARREFOUR"
+                      },
+                      {
+                        "value": "CETROGAR",
+                        "color": "#F97316"
+                      },
+                      {
+                        "color": "#00A8E8",
+                        "value": "ONCITY"
+                      },
+                      {
+                        "color": "#7B2CBF",
+                        "value": "FRAVEGA"
+                      },
+                      {
+                        "value": "NALDO",
+                        "color": "#E11D2A"
+                      },
+                      {
+                        "color": "#10B981",
+                        "value": "MASONLINE"
+                      }
+                    ],
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tabla_arbitraje",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "modelo_canonico",
+                      "expression": "`modelo_canonico`"
+                    },
+                    {
+                      "name": "titulo_ejemplo",
+                      "expression": "`titulo_ejemplo`"
+                    },
+                    {
+                      "name": "retailer",
+                      "expression": "`retailer`"
+                    },
+                    {
+                      "name": "precio_retailer_ars",
+                      "expression": "`precio_retailer_ars`"
+                    },
+                    {
+                      "name": "precio_retailer_usd_mep",
+                      "expression": "`precio_retailer_usd_mep`"
+                    },
+                    {
+                      "name": "sobreprecio_vs_min_pct",
+                      "expression": "`sobreprecio_vs_min_pct`"
+                    },
+                    {
+                      "name": "es_opcion_mas_barata",
+                      "expression": "`es_opcion_mas_barata`"
+                    },
+                    {
+                      "name": "link_retailer",
+                      "expression": "`link_retailer`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Tabla Detallada de Arbitraje",
+                  "fields": []
+                }
+              },
+              "rowsPerPage": 15,
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "categoria",
+                    "columnWidth": 100
+                  },
+                  {
+                    "fieldName": "modelo_canonico",
+                    "columnWidth": 148
+                  },
+                  {
+                    "fieldName": "titulo_ejemplo",
+                    "columnWidth": 459
+                  },
+                  {
+                    "fieldName": "retailer"
+                  },
+                  {
+                    "fieldName": "precio_retailer_ars",
+                    "contentAlignment": "right",
+                    "format": {
+                      "abbreviation": "none",
+                      "currencyCode": "ARS",
+                      "decimalPlaces": {
+                        "places": 0,
+                        "type": "exact"
+                      },
+                      "hideGroupSeparator": false,
+                      "significantFigures": {
+                        "type": "all"
+                      },
+                      "type": "number-currency"
+                    },
+                    "displayName": "Precio (ARS)"
+                  },
+                  {
+                    "fieldName": "precio_retailer_usd_mep",
+                    "contentAlignment": "right",
+                    "format": {
+                      "abbreviation": "none",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "places": 0,
+                        "type": "exact"
+                      },
+                      "hideGroupSeparator": false,
+                      "significantFigures": {
+                        "type": "all"
+                      },
+                      "type": "number-currency"
+                    },
+                    "displayName": "Precio (USD MEP)"
+                  },
+                  {
+                    "fieldName": "sobreprecio_vs_min_pct",
+                    "contentAlignment": "right",
+                    "format": {
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "places": 1,
+                        "type": "max"
+                      },
+                      "type": "number-plain"
+                    },
+                    "displayName": "Sobreprecio vs. mín. (%)",
+                    "formatTemplate": "{{ @formatted }}%"
+                  },
+                  {
+                    "fieldName": "es_opcion_mas_barata",
+                    "contentAlignment": "center",
+                    "format": {
+                      "mappings": [
+                        {
+                          "alias": "Sí",
+                          "value": "true"
+                        },
+                        {
+                          "alias": "No",
+                          "value": "false"
+                        },
+                        {
+                          "alias": "—",
+                          "value": null
+                        }
+                      ],
+                      "type": "alias"
+                    },
+                    "displayName": "Opción más barata"
+                  },
+                  {
+                    "fieldName": "link_retailer",
+                    "displayName": "Ir a la Tienda",
+                    "actions": {
+                      "click": {
+                        "openInNewTab": true,
+                        "type": "link",
+                        "urlTemplate": "{{ link_retailer }}"
+                      }
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#FAFAFB",
+        "dark": "#1F272D"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "fontColor": {
+        "light": "#11171C",
+        "dark": "#E8ECF0"
+      },
+      "selectionColor": {
+        "light": "#2272B4",
+        "dark": "#8ACAFF"
+      },
+      "widgetHeaderAlignment": "LEFT",
+      "continuousGradient": {
+        "lightMode": {
+          "colorScheme": "redyellowgreen"
+        },
+        "darkMode": {
+          "colorScheme": "redyellowgreen"
+        }
+      },
+      "visualizationColorMappings": [
+        {
+          "value": "",
+          "color": "#077A9D"
+        }
+      ]
+    },
+    "applyModeEnabled": false
+  },
+  "variables": [
+    {
+      "name": "moneda_linea",
+      "displayName": "moneda_linea",
+      "field": {
+        "options": [
+          {
+            "expression": "AVG(`b2c_historico_precio`.`precio_ars`)"
+          },
+          {
+            "expression": "AVG(`b2c_historico_precio`.`precio_usd_mep`)"
+          }
+        ]
+      }
+    }
+  ]
+}
