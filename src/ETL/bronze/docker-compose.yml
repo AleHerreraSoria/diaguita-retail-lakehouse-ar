@@ -1,0 +1,12 @@
+services:
+  playwright_scraper:
+    build: .
+    container_name: diaguita_retail_scraper
+    env_file:
+      - .env
+    volumes:
+      # Mapea tu código local al contenedor para reflejar cambios en VS Code en tiempo real
+      - .:/app
+    environment:
+      - PYTHONUNBUFFERED=1
+    network_mode: bridge

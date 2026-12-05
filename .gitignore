@@ -1,0 +1,15 @@
+# Secretos y entorno
+.env
+**/.env
+.venv/
+venv/
+
+# Caché Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Logs y temporales locales
+*.log
+.DS_Store
+Thumbs.db
