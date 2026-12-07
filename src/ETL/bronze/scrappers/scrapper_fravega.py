@@ -1,91 +1,212 @@
-import json
-import requests
-import random
-from bs4 import BeautifulSoup
-from datetime import datetime
 import asyncio
+import json
+import random
+import re
+import unicodedata
+from datetime import datetime
+
+import requests
+from bs4 import BeautifulSoup
+
 
 class FravegaScrapper:
     def __init__(self):
-        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"}
+        self.headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        }
+
+    @staticmethod
+    def _resolver_ref(obj, apollo_state):
+        """Si Apollo normalizó el objeto como {'__ref': '...'}, lo resuelve desde __APOLLO_STATE__."""
+        if isinstance(obj, dict) and "__ref" in obj:
+            return apollo_state.get(obj["__ref"], {})
+        return obj if isinstance(obj, dict) else {}
+
+    @staticmethod
+    def _slugify(texto):
+        """Convierte cualquier slug o título a ASCII limpio (elimina comillas como 65” y acentos)."""
+        texto_norm = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
+        return re.sub(r"[^a-zA-Z0-9]+", "-", texto_norm.lower()).strip("-")
+
+    def _construir_link_producto(self, prod, item, sku_code, titulo):
+        """
+        Construye la ruta canónica /p/{slug_limpio}-{code}/ usando prod['code']
+        (el código numérico público de publicación de Frávega).
+        """
+        raw_slug = item.get("slug") or prod.get("slug") or titulo or ""
+        slug_limpio = self._slugify(raw_slug) if isinstance(raw_slug, str) else ""
+
+        if sku_code and sku_code != "N/A" and slug_limpio:
+            if slug_limpio.endswith(f"-{sku_code}"):
+                return f"https://www.fravega.com/p/{slug_limpio}/"
+            return f"https://www.fravega.com/p/{slug_limpio}-{sku_code}/"
+
+        # Respaldo si llegara un link directo explícito
+        for fuente in (item, prod):
+            for campo in ("href", "url", "permalink", "canonicalUrl"):
+                valor = fuente.get(campo)
+                if isinstance(valor, str) and "/p/" in valor:
+                    return valor if valor.startswith("http") else f"https://www.fravega.com{valor}"
+
+        return ""
+
+    def _extraer_vendedor(self, prod, item, pricing, apollo_state):
+        """Extrae seller.commercialName para distinguir Frávega (1P) de vendedores externos (3P)."""
+        for cand in (prod.get("seller"), item.get("seller"), pricing.get("seller")):
+            if isinstance(cand, str) and cand.strip():
+                return cand.strip()
+            cand_res = self._resolver_ref(cand, apollo_state)
+            for campo in ("commercialName", "name", "sellerName", "fantasyName", "businessName"):
+                val = cand_res.get(campo)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+
+        return "Fravega"
+
+    def _extraer_stock(self, prod, item, pricing, apollo_state):
+        """
+        Evalúa disponibilidad real en Frávega combinando precio positivo,
+        item.active, enabledChannels y stock.labels.
+        """
+        precio_raw = pricing.get("salePrice")
+        try:
+            precio_num = float(precio_raw) if precio_raw is not None else 0.0
+        except (TypeError, ValueError):
+            precio_num = 0.0
+
+        if precio_num <= 0:
+            return False
+
+        if item.get("active") is False:
+            return False
+
+        enabled_channels = prod.get("enabledChannels")
+        if isinstance(enabled_channels, list) and len(enabled_channels) == 0:
+            return False
+
+        stock_node = self._resolver_ref(prod.get("stock"), apollo_state)
+        if isinstance(stock_node, dict):
+            labels = stock_node.get("labels")
+            if isinstance(labels, list):
+                for lbl in labels:
+                    if isinstance(lbl, str) and any(
+                        k in lbl.upper() for k in ("OUT_OF_STOCK", "NO_STOCK", "UNAVAILABLE", "SOLD_OUT")
+                    ):
+                        return False
+
+            for campo in ("isAvailable", "available", "inStock", "hasStock"):
+                if campo in stock_node and isinstance(stock_node[campo], bool):
+                    return stock_node[campo]
+
+        return True
 
     async def extraer_datos(self, *args):
         url = args[1] if len(args) == 3 else args[0]
         categoria = args[2] if len(args) == 3 else args[1]
-        
+
         retailer = "fravega"
         print(f"\n[+] Extrayendo __NEXT_DATA__ (Frávega): FRAVEGA | {categoria}")
         productos_capturados = []
-        skus_vistos = set()
+        claves_vistas = set()
         separador = "&" if "?" in url else "?"
-        
+
         for pagina in range(1, 71):
             url_paginada = f"{url}{separador}page={pagina}"
             try:
                 res = await asyncio.to_thread(requests.get, url_paginada, headers=self.headers, timeout=15)
-                if res.status_code != 200: break
-                    
+                if res.status_code != 200:
+                    break
+
                 soup = BeautifulSoup(res.text, "html.parser")
                 script = soup.find("script", id="__NEXT_DATA__")
-                if not script: break
-                    
+                if not script or not script.string:
+                    break
+
                 data = json.loads(script.string)
-                root_query = data.get("props", {}).get("pageProps", {}).get("__APOLLO_STATE__", {}).get("ROOT_QUERY", {})
-                
+                apollo_state = data.get("props", {}).get("pageProps", {}).get("__APOLLO_STATE__", {})
+                root_query = apollo_state.get("ROOT_QUERY", {})
+
                 encontrado = False
                 for key, value in root_query.items():
                     if key.startswith("items(") and isinstance(value, dict) and "results" in value:
                         productos = value["results"]
-                        if not productos: break
-                            
+                        if not productos:
+                            break
+
                         encontrado = True
                         nuevos_en_pagina = 0
-                        
-                        for prod in productos:
+                        en_stock_pag = 0
+                        vendedores_3p_pag = 0
+
+                        for prod_raw in productos:
                             try:
-                                item = prod.get("item") or {}
-                                gtin_data = item.get("gtin") or {}
-                                sku = str(gtin_data.get("number", "N/A"))
-                                
-                                if sku in skus_vistos and sku != "N/A":
-                                    continue
-                                    
+                                prod = self._resolver_ref(prod_raw, apollo_state)
+                                item = self._resolver_ref(prod.get("item"), apollo_state)
+                                pricing = self._resolver_ref(prod.get("pricing"), apollo_state)
+                                gtin_data = self._resolver_ref(item.get("gtin"), apollo_state)
+                                brand_data = self._resolver_ref(item.get("brand"), apollo_state)
+
                                 titulo = item.get("title", "N/A")
-                                if titulo != "N/A":
-                                    skus_vistos.add(sku)
-                                    nuevos_en_pagina += 1
-                                    pricing = prod.get("pricing") or {}
-                                    brand_data = item.get("brand") or {}
-                                    link_parcial = item.get("href", "")
-                                    
-                                    productos_capturados.append({
-                                        "retailer": retailer,
-                                        "categoria": categoria,
-                                        "id_origen": sku,
-                                        "titulo": titulo.strip(),
-                                        "marca": brand_data.get("name", "N/A"),
-                                        "link": f"https://www.fravega.com{link_parcial}" if link_parcial else url,
-                                        "precio_venta": str(pricing.get("salePrice", "N/A")),
-                                        "fecha_extraccion": datetime.now().isoformat()
-                                    })
+                                if not titulo or titulo == "N/A":
+                                    continue
+
+                                sku_code = str(prod.get("code") or "").strip()
+                                gtin = str(gtin_data.get("number") or "N/A").strip()
+                                id_origen = sku_code if sku_code else gtin
+
+                                vendedor = self._extraer_vendedor(prod, item, pricing, apollo_state)
+                                clave_dedup = (id_origen, vendedor)
+
+                                if id_origen != "N/A" and clave_dedup in claves_vistas:
+                                    continue
+
+                                link_producto = self._construir_link_producto(prod, item, sku_code, titulo)
+                                en_stock = self._extraer_stock(prod, item, pricing, apollo_state)
+
+                                claves_vistas.add(clave_dedup)
+                                nuevos_en_pagina += 1
+                                if en_stock:
+                                    en_stock_pag += 1
+                                if prod.get("marketplace") is True:
+                                    vendedores_3p_pag += 1
+
+                                productos_capturados.append({
+                                    "retailer": retailer,
+                                    "categoria": categoria,
+                                    "id_origen": id_origen,
+                                    "titulo": titulo.strip(),
+                                    "marca": brand_data.get("name", "N/A"),
+                                    "link": link_producto,
+                                    "precio_venta": str(pricing.get("salePrice", "N/A")),
+                                    "en_stock": en_stock,
+                                    "vendedor": vendedor,
+                                    "fecha_extraccion": datetime.now().isoformat(),
+                                })
                             except Exception:
                                 continue
-                                
+
                         if nuevos_en_pagina == 0:
                             print(f" -> Fin real del catálogo. La página {pagina} repite datos anteriores.")
-                            encontrado = False # Forzamos la salida del bucle general
+                            encontrado = False
                         else:
-                            print(f" -> Pág {pagina}: {nuevos_en_pagina} artículos nuevos capturados.")
-                        break # Salimos del iterador de ROOT_QUERY
-                
-                if not encontrado: break
+                            print(
+                                f" -> Pág {pagina}: {nuevos_en_pagina} artículos nuevos "
+                                f"({en_stock_pag} en stock | {vendedores_3p_pag} marketplace 3P)."
+                            )
+                        break
+
+                if not encontrado:
+                    break
                 await asyncio.sleep(random.uniform(1.0, 2.5))
 
             except Exception as e:
                 print(f" [X] Error en Frávega pág {pagina}: {e}")
                 break
-                
+
         return productos_capturados
 
-    async def start_browser(self): return None
-    async def close_browser(self): pass
+    async def start_browser(self):
+        return None
+
+    async def close_browser(self):
+        pass
