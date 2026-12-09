@@ -182,14 +182,25 @@
       "name": "b2c_historico_precio",
       "displayName": "b2c_historico_precio",
       "queryLines": [
-        "SELECT b.fecha_proceso, b.retailer, b.categoria, b.marca, b.titulo, b.precio_ars, b.precio_usd_mep, b.var_precio_ars_pct, b.exceso_var_precio_vs_mep_pp, b.senal_oportunidad_compra, b.link, (b.fecha_proceso = MAX(b.fecha_proceso) OVER ()) AS es_ultima_rueda, r.ruedas_historial\n",
-        "FROM bootcamp.gold.vw_consumidor_oportunidades b JOIN (SELECT titulo, COUNT(DISTINCT fecha_proceso) AS ruedas_historial FROM bootcamp.gold.vw_consumidor_oportunidades GROUP BY titulo) r ON b.titulo = r.titulo WHERE fecha_proceso\n",
-        "    >= (\n",
-        "      SELECT\n",
-        "        DATE_SUB(MAX(fecha_proceso), 14)\n",
-        "      FROM\n",
-        "        bootcamp.gold.vw_consumidor_oportunidades\n",
-        "    )"
+        "SELECT\n",
+        "    fecha_proceso,\n",
+        "    retailer,\n",
+        "    categoria,\n",
+        "    marca,\n",
+        "    titulo,\n",
+        "    precio_ars,\n",
+        "    precio_usd_mep,\n",
+        "    var_precio_ars_pct,\n",
+        "    exceso_var_precio_vs_mep_pp,\n",
+        "    senal_oportunidad_compra,\n",
+        "    link,\n",
+        "    es_ultima_rueda,\n",
+        "    ruedas_historial\n",
+        "FROM bootcamp.gold.tbl_consumidor_oportunidades\n",
+        "WHERE fecha_proceso >= (\n",
+        "    SELECT DATE_SUB(MAX(fecha_proceso), 14)\n",
+        "    FROM bootcamp.gold.tbl_consumidor_oportunidades\n",
+        ")"
       ]
     },
     {
@@ -1467,7 +1478,7 @@
                 "columns": [
                   {
                     "fieldName": "titulo",
-                    "columnWidth": 248
+                    "columnWidth": 154
                   },
                   {
                     "fieldName": "retailer"
@@ -2272,7 +2283,7 @@
                   },
                   {
                     "fieldName": "titulo_ejemplo",
-                    "columnWidth": 459
+                    "columnWidth": 217
                   },
                   {
                     "fieldName": "retailer"
