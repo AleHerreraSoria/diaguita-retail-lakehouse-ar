@@ -7,6 +7,8 @@ services:
     volumes:
       # Mapea tu código local al contenedor para reflejar cambios en VS Code en tiempo real
       - .:/app
+      # Mapea tu carpeta local sincronizada con Google Drive
+      - D:/diaguita_retail_backup:/backup
     environment:
-      - PYTHONUNBUFFERED=1
+      - LOCAL_BACKUP_ROOT=/backup
     network_mode: bridge
