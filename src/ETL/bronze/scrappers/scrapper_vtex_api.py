@@ -1,9 +1,78 @@
 import asyncio
+import json
 import random
+import re
 import urllib.parse
 from datetime import datetime
 
 import requests
+
+
+# Claves administrativas o comerciales que no aportan a la resolución del producto
+_NOISE_EXACT_KEYS = {
+    "iva",
+    "iii",
+    "iil",
+    "iin",
+    "gross",
+    "tax",
+    "pagos",
+    "seller",
+    "origen",
+    "incluye",
+    "combinalo",
+    "fraccionable",
+    "saludable",
+    "priceperunit",
+}
+
+_NOISE_SPEC_KEYWORDS = (
+    "envío",
+    "envio",
+    "formas de pago",
+    "matriz de pago",
+    "cuotas",
+    "financiación",
+    "financiacion",
+    "impuesto",
+    "cantidad maxima",
+    "cantidad máxima",
+    "cantidad inicial",
+    "bultos",
+    "garantía",
+    "garantia",
+    "certificad",
+    "certificación",
+    "certificacion",
+    "gramaje",
+    "ec_",
+    "status ",
+    "estado por",
+    "precio cuidado",
+    "precio x unidad",
+    "huella natural",
+    "etiqueta",
+    "país código",
+    "pais codigo",
+    "proveedor",
+    "fecha alta",
+    "fecha ultima",
+    "tarjeta ",
+    "surtido",
+    "mostrar especificaciones",
+    "tipo de tienda",
+    "tipo de oferta",
+    "ofrecido por",
+    "meli_",
+    "link marca",
+    "preguntas frecuentes",
+    "cambios y devoluciones",
+    "madre ó relacionado",
+    "descripción genexis",
+    "descripcion genexis",
+    "otras características",
+    "otras caracteristicas",
+)
 
 
 class VtexApiScrapper:
@@ -14,10 +83,74 @@ class VtexApiScrapper:
         }
 
     @staticmethod
-    def _seleccionar_mejor_oferta(item, retailer_default):
+    def _normalizar_ean(raw_value):
+        """Valida y normaliza códigos GTIN/EAN (8 a 14 dígitos). Convierte UPC-12 a EAN-13."""
+        if raw_value is None:
+            return None
+        if isinstance(raw_value, list):
+            raw_value = raw_value[0] if raw_value else None
+        if raw_value is None:
+            return None
+
+        digitos = re.sub(r"\D", "", str(raw_value))
+        if len(digitos) not in (8, 12, 13, 14):
+            return None
+        if len(set(digitos)) == 1:  # Descarta códigos dummy tipo 0000000000000
+            return None
+        if len(digitos) == 12:
+            digitos = "0" + digitos
+        return digitos
+
+    @classmethod
+    def _extraer_specs_y_modelo(cls, item):
+        """Extrae el modelo declarado por origen y un JSON compacto de especificaciones técnicas."""
+        all_specs = item.get("allSpecifications") or []
+        specs_limpias = {}
+        modelo_origen = None
+        ean_spec = None
+
+        for key in all_specs:
+            key_str = str(key).strip()
+            key_lower = key_str.lower()
+            val = item.get(key)
+            if not val:
+                continue
+
+            if isinstance(val, list):
+                valores_limpios = [str(v).strip() for v in val if v is not None and str(v).strip()]
+                if not valores_limpios:
+                    continue
+                val_str = " | ".join(valores_limpios)
+            else:
+                val_str = str(val).strip()
+                if not val_str:
+                    continue
+
+            if key_lower == "ean" and ean_spec is None:
+                ean_spec = cls._normalizar_ean(val_str)
+                continue
+
+            if key_lower == "modelo" and modelo_origen is None:
+                modelo_origen = val_str
+
+            if (
+                key_lower in _NOISE_EXACT_KEYS
+                or any(noise in key_lower for noise in _NOISE_SPEC_KEYWORDS)
+                or "<" in val_str
+                or len(val_str) > 160
+            ):
+                continue
+
+            specs_limpias[key_str] = val_str
+
+        specs_json = json.dumps(specs_limpias, ensure_ascii=False) if specs_limpias else None
+        return modelo_origen, specs_json, ean_spec
+
+    @classmethod
+    def _seleccionar_mejor_oferta(cls, item, retailer_default):
         """
         Recorre los SKUs y sellers del producto en VTEX.
-        - Si hay sellers con stock real, devuelve la oferta disponible de menor precio positivo.
+        - Si hay sellers con stock real, devuelve la oferta disponible de menor precio positivo + EAN de ese SKU.
         - Si ninguno tiene stock, devuelve la primera oferta encontrada con en_stock=False
           para conservar trazabilidad en la tabla de Cuarentena en Silver.
         """
@@ -25,6 +158,7 @@ class VtexApiScrapper:
         primera_oferta_fallback = None
 
         for sku in item.get("items") or []:
+            sku_ean = cls._normalizar_ean(sku.get("ean"))
             for seller in sku.get("sellers") or []:
                 offer = seller.get("commertialOffer") or {}
                 precio_raw = offer.get("Price")
@@ -46,6 +180,7 @@ class VtexApiScrapper:
                     "precio_num": precio_num,
                     "en_stock": en_stock,
                     "vendedor": vendedor,
+                    "ean": sku_ean,
                 }
 
                 if primera_oferta_fallback is None:
@@ -65,6 +200,7 @@ class VtexApiScrapper:
             "precio_venta": "N/A",
             "en_stock": False,
             "vendedor": retailer_default,
+            "ean": None,
         }
 
     async def extraer_datos(self, *args):
@@ -108,6 +244,9 @@ class VtexApiScrapper:
                         continue
 
                     oferta = self._seleccionar_mejor_oferta(item, retailer.capitalize())
+                    modelo_origen, specs_json, ean_spec = self._extraer_specs_y_modelo(item)
+                    ean_final = oferta["ean"] or ean_spec
+
                     if oferta["en_stock"]:
                         en_stock_pag += 1
 
@@ -121,6 +260,9 @@ class VtexApiScrapper:
                         "precio_venta": str(oferta["precio_venta"]),
                         "en_stock": oferta["en_stock"],
                         "vendedor": oferta["vendedor"],
+                        "ean": ean_final,
+                        "modelo_origen": modelo_origen,
+                        "specs_json": specs_json,
                         "fecha_extraccion": datetime.now().isoformat(),
                     })
 

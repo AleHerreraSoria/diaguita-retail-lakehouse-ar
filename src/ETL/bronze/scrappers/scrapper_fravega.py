@@ -16,6 +16,25 @@ class FravegaScrapper:
         }
 
     @staticmethod
+    def _normalizar_ean(raw_value):
+        """Valida y normaliza códigos GTIN/EAN (8 a 14 dígitos). Convierte UPC-12 a EAN-13."""
+        if raw_value is None:
+            return None
+        if isinstance(raw_value, list):
+            raw_value = raw_value[0] if raw_value else None
+        if raw_value is None:
+            return None
+
+        digitos = re.sub(r"\D", "", str(raw_value))
+        if len(digitos) not in (8, 12, 13, 14):
+            return None
+        if len(set(digitos)) == 1:
+            return None
+        if len(digitos) == 12:
+            digitos = "0" + digitos
+        return digitos
+
+    @staticmethod
     def _resolver_ref(obj, apollo_state):
         """Si Apollo normalizó el objeto como {'__ref': '...'}, lo resuelve desde __APOLLO_STATE__."""
         if isinstance(obj, dict) and "__ref" in obj:
@@ -143,16 +162,23 @@ class FravegaScrapper:
                                 prod = self._resolver_ref(prod_raw, apollo_state)
                                 item = self._resolver_ref(prod.get("item"), apollo_state)
                                 pricing = self._resolver_ref(prod.get("pricing"), apollo_state)
-                                gtin_data = self._resolver_ref(item.get("gtin"), apollo_state)
                                 brand_data = self._resolver_ref(item.get("brand"), apollo_state)
+
+                                raw_gtin = item.get("gtin")
+                                if isinstance(raw_gtin, (str, int)):
+                                    gtin_val = str(raw_gtin).strip()
+                                else:
+                                    gtin_data = self._resolver_ref(raw_gtin, apollo_state)
+                                    gtin_val = gtin_data.get("number")
 
                                 titulo = item.get("title", "N/A")
                                 if not titulo or titulo == "N/A":
                                     continue
 
                                 sku_code = str(prod.get("code") or "").strip()
-                                gtin = str(gtin_data.get("number") or "N/A").strip()
+                                gtin = str(gtin_val or "N/A").strip()
                                 id_origen = sku_code if sku_code else gtin
+                                ean_final = self._normalizar_ean(gtin_val)
 
                                 vendedor = self._extraer_vendedor(prod, item, pricing, apollo_state)
                                 clave_dedup = (id_origen, vendedor)
@@ -180,6 +206,9 @@ class FravegaScrapper:
                                     "precio_venta": str(pricing.get("salePrice", "N/A")),
                                     "en_stock": en_stock,
                                     "vendedor": vendedor,
+                                    "ean": ean_final,
+                                    "modelo_origen": None,
+                                    "specs_json": None,
                                     "fecha_extraccion": datetime.now().isoformat(),
                                 })
                             except Exception:

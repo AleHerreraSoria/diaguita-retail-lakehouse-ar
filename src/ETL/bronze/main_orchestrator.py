@@ -140,7 +140,7 @@ async def main():
     resumen = {}
     modulos = [
         ("Frávega (Next.js)", FravegaScrapper, RUTAS_FRAVEGA),
-        ("Naldo (JSON-LD)", NaldoScrapper, RUTAS_NALDO),
+        ("Naldo (VTEX API)", VtexApiScrapper, RUTAS_NALDO),
         ("Cetrogar (VTEX API)", VtexApiScrapper, RUTAS_CETROGAR),
         ("OnCity (VTEX API)", VtexApiScrapper, RUTAS_ONCITY),
         ("Carrefour (VTEX API)", VtexApiScrapper, RUTAS_CARREFOUR),
