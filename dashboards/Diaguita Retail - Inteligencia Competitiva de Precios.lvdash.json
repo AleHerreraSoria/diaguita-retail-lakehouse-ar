@@ -221,6 +221,9 @@
         "  brecha_ahorro_pct,\n",
         "  ahorro_max_ars,\n",
         "  retailer_mas_barato,\n",
+        "  tipo_match,\n",
+        "  nivel_confianza,\n",
+        "  ean_match,\n",
         "  CONCAT(COALESCE(modelo_canonico, ''), ' | ', COALESCE(titulo_ejemplo, '')) AS texto_busqueda\n",
         "FROM\n",
         "  bootcamp.gold.vw_comparador_multiretailer\n",
@@ -1385,6 +1388,67 @@
             "width": 1,
             "height": 2
           }
+        },
+        {
+          "widget": {
+            "name": "3bd19653",
+            "queries": [
+              {
+                "name": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1f304ce071bc496319665fb940d73_nivel_confianza",
+                "query": {
+                  "datasetName": "comparador_multiretailer",
+                  "fields": [
+                    {
+                      "name": "nivel_confianza",
+                      "expression": "`nivel_confianza`"
+                    },
+                    {
+                      "name": "nivel_confianza_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "ALTO"
+                      },
+                      {
+                        "value": "MEDIO"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "showDescription": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "nivel_confianza",
+                    "queryName": "dashboards/01f1e6f27faa1dfbbc7a12d1f9c0ba20/datasets/01f1f304ce071bc496319665fb940d73_nivel_confianza"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 1,
+            "height": 2
+          }
         }
       ],
       "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
@@ -2236,6 +2300,14 @@
                       "expression": "`retailer`"
                     },
                     {
+                      "name": "tipo_match",
+                      "expression": "`tipo_match`"
+                    },
+                    {
+                      "name": "nivel_confianza",
+                      "expression": "`nivel_confianza`"
+                    },
+                    {
                       "name": "precio_retailer_ars",
                       "expression": "`precio_retailer_ars`"
                     },
@@ -2287,6 +2359,12 @@
                   },
                   {
                     "fieldName": "retailer"
+                  },
+                  {
+                    "fieldName": "tipo_match"
+                  },
+                  {
+                    "fieldName": "nivel_confianza"
                   },
                   {
                     "fieldName": "precio_retailer_ars",
