@@ -5,7 +5,6 @@ import requests
 
 from macro_extractor import extraer_y_subir_macro
 from scrappers.scrapper_fravega import FravegaScrapper
-from scrappers.scrapper_naldo import NaldoScrapper
 from scrappers.scrapper_vtex_api import VtexApiScrapper
 from utils.s3_uploader import subir_a_s3
 
